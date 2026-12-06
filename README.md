@@ -25,12 +25,12 @@ flowchart LR
     F -->|matplotlib| H[Charts]
 ```
 
-- **Ingestion (Python).** One downloader per source. Downloads are resumable and retried, columns are checked against what the publisher documents, and row counts or totals are checked before anything is saved. Everything lands as text-only Parquet, partitioned by year or month, so column types are decided in one place (dbt) instead of guessed on load.
-- **Transformation (dbt on DuckDB).** Staging models type and clean each source, intermediate models handle locations and specialties, and marts hold the population at risk and the adopters. Hand-maintained lookups, like the list of diabetes drugs and the specialty groups, are dbt seeds with a reason on each row. Browse the models, tests and lineage in the [dbt docs](https://myrelab.github.io/semaglutide-spread/).
-- **Orchestration (Dagster).** The downloads, dbt models and charts are one asset graph, with each dbt test as a check on its table. I picked Dagster over Airflow because its assets map one-to-one onto dbt models, so the lineage runs from the source APIs to the charts. A monthly schedule reruns it; the downloaders skip anything unchanged.
-- **Testing.** dbt tests run on the full data at every build, including checks that counts reconcile between layers. A pytest suite also builds the whole warehouse on a small made-up dataset with answers worked out in advance, and runs the Dagster graph on it with the downloads stubbed out. The marts and reports have enforced contracts, so a renamed column or changed type fails the build.
-- **CI.** GitHub Actions runs formatting, lint and all tests on every pull request; `main` only changes through pull requests that pass.
-- **Outputs.** Charts in matplotlib; the maps are drawn with numpy and Pillow.
+- **Ingestion (Python):** One downloader per source. Downloads are resumable and retried, columns are checked against what the publisher documents, and row counts or totals are checked before anything is saved. Everything lands as text-only Parquet, partitioned by year or month, so column types are decided in one place (dbt) instead of guessed on load.
+- **Transformation (dbt on DuckDB):** Staging models type and clean each source, intermediate models handle locations and specialties, and marts hold the population at risk and the adopters. Hand-maintained lookups, like the list of diabetes drugs and the specialty groups, are dbt seeds with a reason on each row. Browse the models, tests and lineage in the [dbt docs](https://myrelab.github.io/semaglutide-spread/).
+- **Orchestration (Dagster):** The downloads, dbt models and charts are one asset graph, with each dbt test as a check on its table. I picked Dagster over Airflow because its assets map one-to-one onto dbt models, so the lineage runs from the source APIs to the charts. A monthly schedule reruns it; the downloaders skip anything unchanged.
+- **Testing:** dbt tests run on the full data at every build, including checks that counts reconcile between layers. A pytest suite also builds the whole warehouse on a small made-up dataset with answers worked out in advance, and runs the Dagster graph on it with the downloads stubbed out. The marts and reports have enforced contracts, so a renamed column or changed type fails the build.
+- **CI:** GitHub Actions runs formatting, lint and all tests on every pull request; `main` only changes through pull requests that pass.
+- **Outputs:** Charts in matplotlib; the maps are drawn with numpy and Pillow.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/dagster_lineage_dark.png">
@@ -69,15 +69,15 @@ flowchart LR
 
 Most of the work was in the data, not the code. A few problems that changed the design:
 
-- **ZIP codes that aren't places.** About 2% of Medicare's ZIP codes have no Census ZIP area to map to; they mostly belong to large medical centres with their own ZIP code. I geocoded those 12,391 addresses and filled the failures from nearby matches, which puts 99.97% of prescriber-years on the map. The build fails if any year drops below 99%.
-- **A column that changed meaning.** In March 2025, England's prescribing data started putting drug names in the column that used to hold drug codes. Read the old way, it returns zero diabetes prescriptions and no error. The downloader now checks each month's columns against the layouts it knows and stops on anything new.
-- **A Census file from the wrong decade.** The file labelled "2020 Gazetteer" lists the 2010 ZIP areas. A dbt test comparing it with another Census file caught the mismatch (851 ZIP areas in one but not the other), and the downloader now checks the row count the Census Bureau publishes.
-- **Searching for diabetes drugs finds the wrong things.** A text search of Medicare's drug names also returns insulin syringes and metolazone, a diuretic. The drug list is now a dbt seed based on the WHO's diabetes drug group, and a test fails if Medicare publishes a new name nobody has classified.
-- **Paging an API without losing rows.** England's and Scotland's portals return 32,000 rows per request, and without a fixed sort order pages can overlap or skip rows. Every download uses a fixed order and is checked against a separate total before it's saved.
+- **ZIP codes that aren't places:** About 2% of Medicare's ZIP codes have no Census ZIP area to map to; they mostly belong to large medical centres with their own ZIP code. I geocoded those 12,391 addresses and filled the failures from nearby matches, which puts 99.97% of prescriber-years on the map. The build fails if any year drops below 99%.
+- **A column that changed meaning:** In March 2025, England's prescribing data started putting drug names in the column that used to hold drug codes. Read the old way, it returns zero diabetes prescriptions and no error. The downloader now checks each month's columns against the layouts it knows and stops on anything new.
+- **A Census file from the wrong decade:** The file labelled "2020 Gazetteer" lists the 2010 ZIP areas. A dbt test comparing it with another Census file caught the mismatch (851 ZIP areas in one but not the other), and the downloader now checks the row count the Census Bureau publishes.
+- **Searching for diabetes drugs finds the wrong things:** A text search of Medicare's drug names also returns insulin syringes and metolazone, a diuretic. The drug list is now a dbt seed based on the WHO's diabetes drug group, and a test fails if Medicare publishes a new name nobody has classified.
+- **Paging an API without losing rows:** England's and Scotland's portals return 32,000 rows per request, and without a fixed sort order pages can overlap or skip rows. Every download uses a fixed order and is checked against a separate total before it's saved.
 
 ## Working with Claude Code
 
-I built this with Claude Code as a pair programmer. I defined the questions and the data sources, laid out the architecture, and made the analytical decisions. Claude wrote most of the code, and I reviewed every pull request before merging. Claude was confidently wrong more than once: it told me the Welsh data only went back to 2024 when the archive went back to 2018, and its first grouping of medical specialties didn't match who actually manages diabetes, so I reclassified them. The tests were my other safeguard: if a change makes the pipeline give the wrong answers on the test dataset, CI fails and it can't be merged.
+I built this with Claude Code as my coding assistant. I defined the questions and the data sources, laid out the architecture, and made the analytical decisions. Claude wrote most of the code in small pull requests; I reviewed each one, sent back changes, and merged when it was right. Claude was confidently wrong more than once: it told me the Welsh data only went back to 2024 when the archive went back to 2018, and its first grouping of medical specialties didn't match who actually manages diabetes, so I reclassified them. The tests were my other safeguard: if a change makes the pipeline give the wrong answers on the test dataset, CI fails and it can't be merged.
 
 ## Run it yourself
 
